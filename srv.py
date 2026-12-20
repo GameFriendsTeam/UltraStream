@@ -18,6 +18,8 @@ import os
 import traceback
 import hashlib
 import datetime
+import threading
+import time
 
 load_dotenv()
 
@@ -28,8 +30,9 @@ login_manager = LoginManager()
 login_manager.init_app(app)
 login_manager.login_view = 'login'
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 NO_VIDEOS = False
+PM = False
 
 
 def get_version():
@@ -407,6 +410,48 @@ def register():
     return render_template('register.html')
 
 
+# ==================== ПРОГРЕСС ЗАГРУЗКИ ====================
+UPLOAD_PROGRESS = {}
+UPLOAD_PROGRESS_LOCK = threading.Lock()
+UPLOAD_PROGRESS_TTL = 3600
+
+
+def _cleanup_upload_progress(now: float = None):
+    now = now or time.time()
+    expired = [
+        job_id for job_id, state in UPLOAD_PROGRESS.items()
+        if now - state.get('updated', 0) > UPLOAD_PROGRESS_TTL
+    ]
+    for job_id in expired:
+        UPLOAD_PROGRESS.pop(job_id, None)
+
+
+def set_upload_progress(job_id: str, **fields):
+    if not job_id:
+        return
+    fields['updated'] = time.time()
+    with UPLOAD_PROGRESS_LOCK:
+        _cleanup_upload_progress()
+        state = UPLOAD_PROGRESS.setdefault(job_id, {})
+        state.update(fields)
+
+
+@app.route('/upload/progress/<job_id>')
+@login_required
+def upload_progress(job_id):
+    with UPLOAD_PROGRESS_LOCK:
+        _cleanup_upload_progress()
+        state = UPLOAD_PROGRESS.get(job_id)
+        if not state or state.get('user_id') != current_user.id:
+            return jsonify({'stage': 'unknown', 'percent': 0, 'done': False}), 404
+        return jsonify({
+            'stage': state.get('stage', 'processing'),
+            'percent': state.get('percent', 0),
+            'done': state.get('done', False),
+            'error': state.get('error'),
+        })
+
+
 @app.route('/upload', methods=['GET', 'POST'])
 @login_required
 def upload_page():
@@ -416,33 +461,52 @@ def upload_page():
         abort(Response("Videos disabled. Contact with server admin for request unblock.", status=405))
 
     if request.method == 'POST':
+        is_ajax = bool(request.headers.get('X-Upload-Id')) or \
+            request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        job_id = (request.headers.get('X-Upload-Id') or '').strip()
+        if job_id and (len(job_id) > 64 or not all(c.isalnum() or c in '-_' for c in job_id)):
+            job_id = ''
+        if is_ajax and not job_id:
+            job_id = uuid.uuid4().hex
+        if job_id:
+            set_upload_progress(
+                job_id,
+                user_id=current_user.id,
+                stage='uploading',
+                percent=0,
+                done=False,
+                error=None,
+            )
+
+        def upload_error(message: str, status: int):
+            flash(message, 'error')
+            if job_id:
+                set_upload_progress(job_id, stage='error', error=message, done=True)
+            if is_ajax:
+                return jsonify({'error': message}), status
+            return Response(status=status)
+
         if 'video' not in request.files:
-            flash('Видео не найдено', 'error')
-            return Response(status=400)
+            return upload_error('Видео не найдено', 400)
 
         video_file = request.files['video']
         cover_file = request.files.get('cover', None)
         if video_file.filename == '':
-            flash('Видео не выбрано', 'error')
-            return Response(status=400)
+            return upload_error('Видео не выбрано', 400)
 
-        if video_file.content_length > 10 * 1024 * 1024 * 1024:
-            flash('Видео слишком большое (максимум 10 ГБ)', 'error')
-            return Response(status=400)
-        if cover_file and cover_file.content_length > 5 * 1024 * 1024:
-            flash('Обложка слишком большая (максимум 5 МБ)', 'error')
-            return Response(status=400)
+        if (video_file.content_length or 0) > 10 * 1024 * 1024 * 1024:
+            return upload_error('Видео слишком большое (максимум 10 ГБ)', 400)
+        if cover_file and (cover_file.content_length or 0) > 5 * 1024 * 1024:
+            return upload_error('Обложка слишком большая (максимум 5 МБ)', 400)
 
         title = request.form.get('title', '')
         description = request.form.get('description', '')
         if len(title) >= 64:
-            flash('Название слишком длинное (максимум 64 символов)', 'error')
+            return upload_error('Название слишком длинное (максимум 64 символов)', 400)
         if len(description) >= 400:
-            flash('Описание слишком длинное (максимум 400 символов)', 'error')
-            return Response(status=400)
+            return upload_error('Описание слишком длинное (максимум 400 символов)', 400)
         if not title.strip():
-            flash('название обязательно', 'error')
-            return Response(status=400)
+            return upload_error('Название обязательно', 400)
 
         video_id = str(uuid.uuid4())[:16]
         target_dir = str(Path(VIDEOS_DIR) / video_id)
@@ -459,11 +523,23 @@ def upload_page():
             cover_path = "thumbnail/" + cover_filename
 
         success = True
+        error_message = 'Ошибка при обработке видео'
+        if job_id:
+            set_upload_progress(job_id, stage='processing', percent=0)
         with tempfile.TemporaryDirectory() as tmp_dir:
-            filename = video_id + ".mp4"
+            source_suffix = Path(secure_filename(anyascii(video_file.filename or ''))).suffix.lower()
+            if not source_suffix or len(source_suffix) > 10:
+                source_suffix = ".mp4"
+            filename = video_id + source_suffix
             file_path = Path(tmp_dir) / filename
-            with open(file_path, 'wb') as f:
-                f.write(video_file.read())
+            video_file.save(str(file_path))
+
+            def transcode_progress(percent: float):
+                set_upload_progress(
+                    job_id,
+                    stage='transcoding',
+                    percent=round(float(percent), 1),
+                )
 
             try:
                 upload_video(
@@ -471,12 +547,19 @@ def upload_page():
                     str(file_path),
                     title,
                     description,
-                    cover_path)
+                    cover_path,
+                    PM,
+                    progress_callback=transcode_progress)
             except Exception as e:
                 traceback.print_exc()
                 success = False
+                error_message = str(e) or error_message
 
         if not success:
+            if job_id:
+                set_upload_progress(job_id, stage='error', error=error_message, done=True)
+            if is_ajax:
+                return jsonify({'error': error_message}), 500
             return Response(status=500)
 
         # Привязываем видео к пользователю
@@ -489,6 +572,13 @@ def upload_page():
         conn.close()
 
         VIDEOS = get_videos(VIDEOS_DIR)
+        if job_id:
+            set_upload_progress(job_id, stage='done', percent=100, done=True)
+        if is_ajax:
+            return jsonify({
+                'video_id': video_id,
+                'redirect': url_for('watch', video_id=video_id),
+            })
         return redirect(url_for('watch', video_id=video_id))
     return render_template('upload.html', user=current_user)
 
@@ -550,7 +640,7 @@ def logout():
     logout_user()
     return redirect(url_for('login'))
 
-# ==================== СТРИМИНГ ====================
+# ==================== STREAMING ====================
 
 
 @app.route('/video/<video_id>/<quality>')
@@ -573,6 +663,7 @@ def serve_video(video_id, quality):
         if end >= file_size:
             end = file_size - 1
         content_length = end - start + 1
+        print(start, end, content_length, request.remote_addr)
 
         response = Response(
             generate_chunks(path, start, end),
@@ -584,13 +675,7 @@ def serve_video(video_id, quality):
         response.headers['Content-Length'] = str(content_length)
         return response
     else:
-        response = Response(
-            generate_chunks(path),
-            mimetype='video/mp4',
-            direct_passthrough=True)
-        response.headers['Content-Length'] = str(file_size)
-        response.headers['Accept-Ranges'] = 'bytes'
-        return response
+        return jsonify({"error": "Range-request support required. Please check update of your browser or turn off something extensions"}), 400
 
 # ==================== thumbnail ====================
 
@@ -624,22 +709,24 @@ if __name__ == '__main__':
     parser.add_argument('--video_dir', '-v', default='videos')
     parser.add_argument('--thumbnail_dir', '-t', default='thumbnail')
     parser.add_argument('--version', '-V', action='store_true')
-    parser.add_argument('--no-check-update', '-N', action='store_true')
+    parser.add_argument('--no-update', '-N', action='store_true')
     parser.add_argument('--disable-video', "-dv", action="store_true")
     parser.add_argument("--cert-file", "-cf", default=None)
     parser.add_argument("--key-file", "-kf", default=None)
     parser.add_argument("--use-adhoc", "-ua", action="store_true")
+    parser.add_argument("--performance_mode", "-pm", action="store_true", default=False)
 
     args = parser.parse_args()
 
     NO_VIDEOS = args.disable_video
+    PM = args.performance_mode
     atexit.register(stop_all)
 
     if args.version:
         print(f"UltraStream {get_version()}")
         exit()
 
-    check_upd = not args.no_check_update
+    check_upd = not args.no_update
     if check_upd:
         try:
             from updater import check_update, get_latest_release, update
@@ -652,7 +739,7 @@ if __name__ == '__main__':
             else:
                 print("No update available.")
         except Exception:
-            pass
+            print("Not updated.")
 
     VIDEOS_DIR = args.video_dir
     os.makedirs(VIDEOS_DIR, mode=775, exist_ok=True)

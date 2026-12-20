@@ -5,6 +5,15 @@
     <title>Загрузка видео — UltraStream</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        @keyframes ringPulse {
+            0%, 100% { filter: drop-shadow(0 0 0 rgba(167, 139, 250, 0)); }
+            50% { filter: drop-shadow(0 0 8px rgba(167, 139, 250, 0.55)); }
+        }
+        .progress-ring-glow {
+            animation: ringPulse 1.8s ease-in-out infinite;
+        }
+    </style>
 </head>
 <body class="bg-zinc-950 text-white">
 
@@ -54,8 +63,8 @@
                 <div class="border-2 border-dashed border-zinc-700 hover:border-zinc-500 transition-colors rounded-3xl p-8 text-center cursor-pointer" id="video-drop">
                     <i class="fa-solid fa-video text-4xl text-zinc-500 mb-3"></i>
                     <p class="font-medium">Перетащите видео или нажмите</p>
-                    <p class="text-xs text-zinc-500 mt-1">MP4 • до 2 ГБ</p>
-                    <input type="file" name="video" id="video-input" accept="video/mp4" class="hidden" required>
+                    <p class="text-xs text-zinc-500 mt-1">MP4, MOV, MKV, AVI, WebM • до 10 ГБ</p>
+                    <input type="file" name="video" id="video-input" accept="video/*,.mkv,.mov,.avi,.webm,.m4v,.ts" class="hidden" required>
                 </div>
                 <div id="video-info" class="hidden mt-3 bg-zinc-900 border border-zinc-700 rounded-2xl px-4 py-3 flex items-center gap-x-3">
                     <i class="fa-solid fa-file-video text-violet-400 text-xl"></i>
@@ -116,16 +125,27 @@
     <!-- ==================== ЭКРАН ЗАГРУЗКИ ==================== -->
     <div id="uploading-screen" class="hidden fixed inset-0 bg-zinc-950/95 flex items-center justify-center z-50">
         <div class="text-center max-w-md px-6">
-            <div class="w-16 h-16 mx-auto mb-6 border-4 border-zinc-700 border-t-white rounded-full animate-spin"></div>
+            <div class="relative w-28 h-28 mx-auto mb-6">
+                <svg class="w-full h-full -rotate-90 progress-ring-glow" viewBox="0 0 120 120">
+                    <defs>
+                        <linearGradient id="ring-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#a78bfa"/>
+                            <stop offset="100%" stop-color="#ffffff"/>
+                        </linearGradient>
+                    </defs>
+                    <circle cx="60" cy="60" r="52" fill="none" stroke="#27272a" stroke-width="8"/>
+                    <circle id="progress-ring" cx="60" cy="60" r="52" fill="none"
+                            stroke="url(#ring-gradient)" stroke-width="8" stroke-linecap="round"
+                            stroke-dasharray="326.73" stroke-dashoffset="326.73"
+                            style="transition: stroke-dashoffset 0.3s ease-out;"/>
+                </svg>
+                <div class="absolute inset-0 flex items-center justify-center">
+                    <span id="ring-progress-text" class="text-2xl font-semibold tracking-tight">0%</span>
+                </div>
+            </div>
             
             <h2 class="text-2xl font-semibold mb-2">Загрузка видео...</h2>
             <p id="upload-status" class="text-zinc-400 mb-6">Пожалуйста, не закрывайте страницу</p>
-
-            <!-- Прогресс бар (опционально) -->
-            <div class="w-full bg-zinc-800 rounded-full h-2 mb-2">
-                <div id="progress-bar" class="bg-white h-2 rounded-full transition-all" style="width: 0%"></div>
-            </div>
-            <p id="progress-text" class="text-sm text-zinc-500">0%</p>
         </div>
     </div>
 
@@ -198,58 +218,148 @@
         });
         const form = document.getElementById('upload-form');
         const uploadingScreen = document.getElementById('uploading-screen');
-        const progressBar = document.getElementById('progress-bar');
-        const progressText = document.getElementById('progress-text');
+        const progressRing = document.getElementById('progress-ring');
+        const ringProgressText = document.getElementById('ring-progress-text');
         const statusText = document.getElementById('upload-status');
 
-        form.addEventListener('submit', async function(e) {
+        const UPLOAD_SHARE = 30; // 0-30% — отправка файла, 30-100% — перекодирование
+        const RING_CIRCUMFERENCE = 2 * Math.PI * 52;
+        progressRing.style.strokeDasharray = RING_CIRCUMFERENCE.toFixed(2);
+        progressRing.style.strokeDashoffset = RING_CIRCUMFERENCE.toFixed(2);
+        let uploadId = null;
+        let pollTimer = null;
+
+        function generateUploadId() {
+            if (window.crypto && crypto.randomUUID) {
+                return crypto.randomUUID();
+            }
+            return 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+        }
+
+        function setOverallProgress(percent) {
+            const value = Math.max(0, Math.min(100, percent));
+            const rounded = Math.round(value);
+            progressRing.style.strokeDashoffset =
+                (RING_CIRCUMFERENCE * (1 - value / 100)).toFixed(2);
+            ringProgressText.textContent = rounded + '%';
+        }
+
+        function stopPolling() {
+            if (pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+            }
+        }
+
+        async function pollProgress() {
+            if (!uploadId) return;
+            try {
+                const response = await fetch('/upload/progress/' + encodeURIComponent(uploadId), {
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!response.ok) return;
+                const data = await response.json();
+
+                if (data.stage === 'transcoding') {
+                    const transcodePercent = Math.max(0, Math.min(100, Number(data.percent) || 0));
+                    statusText.textContent = `Перекодирование видео... ${Math.round(transcodePercent)}%`;
+                    setOverallProgress(UPLOAD_SHARE + (100 - UPLOAD_SHARE) * transcodePercent / 100);
+                } else if (data.stage === 'processing') {
+                    statusText.textContent = 'Подготовка видео...';
+                    setOverallProgress(UPLOAD_SHARE);
+                } else if (data.stage === 'uploading') {
+                    statusText.textContent = 'Загрузка видео на сервер...';
+                }
+            } catch (error) {
+                console.error(error);
+            }
+        }
+
+        function startPolling() {
+            stopPolling();
+            pollProgress();
+            pollTimer = setInterval(pollProgress, 300);
+        }
+
+        function showUploadError(message) {
+            stopPolling();
+            const text = String(message || 'Ошибка при загрузке');
+            statusText.textContent = 'Ошибка: ' + (text.length > 300 ? text.slice(0, 300) + '…' : text);
+            statusText.classList.add('text-red-400');
+            console.error(text);
+            setTimeout(() => {
+                uploadingScreen.classList.add('hidden');
+                document.getElementById('upload-form-section').classList.remove('hidden');
+            }, 2500);
+        }
+
+        form.addEventListener('submit', function(e) {
             e.preventDefault(); // Отключаем обычную отправку
 
             // Показываем экран загрузки
             document.getElementById('upload-form-section').classList.add('hidden');
             uploadingScreen.classList.remove('hidden');
+            statusText.classList.remove('text-red-400');
+            statusText.textContent = 'Подготовка к загрузке...';
+            setOverallProgress(0);
 
+            uploadId = generateUploadId();
             const formData = new FormData(form);
+            const xhr = new XMLHttpRequest();
+            let finished = false;
 
-            try {
-                // === ТВОЯ СИСТЕМА ОТПРАВКИ ===
-                // Здесь можешь использовать свою функцию отправки
-                const response = await fetch('/upload', {
-                    method: 'POST',
-                    body: formData
-                });
+            xhr.open('POST', '/upload', true);
+            xhr.setRequestHeader('X-Upload-Id', uploadId);
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
 
-                if (response.ok) {
-                    // Успешно
-                    statusText.textContent = "Видео успешно загружено!";
-                    progressBar.style.width = "100%";
-                    progressText.textContent = "100%";
+            xhr.upload.onprogress = function(event) {
+                if (!event.lengthComputable || finished) return;
+                const uploadPercent = Math.min(100, event.loaded / event.total * 100);
+                statusText.textContent = `Загрузка видео... ${Math.round(uploadPercent)}%`;
+                setOverallProgress(UPLOAD_SHARE * uploadPercent / 100);
+            };
+
+            xhr.upload.onload = function() {
+                if (finished) return;
+                statusText.textContent = 'Видео отправлено. Обработка...';
+                setOverallProgress(UPLOAD_SHARE);
+                startPolling();
+            };
+
+            xhr.onload = function() {
+                finished = true;
+                stopPolling();
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    let data = {};
+                    try { data = JSON.parse(xhr.responseText); } catch (err) {}
+
+                    statusText.classList.remove('text-red-400');
+                    statusText.textContent = 'Видео успешно загружено!';
+                    setOverallProgress(100);
 
                     setTimeout(() => {
-                        window.location.href = "/"; // или куда хочешь
-                    }, 1200);
+                        window.location.href = data.redirect || '/';
+                    }, 1000);
                 } else {
-                    // Ошибка
-                    const errorText = await response.text();
-                    statusText.textContent = "Ошибка при загрузке";
-                    statusText.classList.add('text-red-400');
-                    alert("Ошибка: " + errorText);
-                    
-                    // Возвращаем форму
-                    setTimeout(() => {
-                        uploadingScreen.classList.add('hidden');
-                        document.getElementById('upload-form-section').classList.remove('hidden');
-                    }, 2000);
+                    let message = 'Ошибка при загрузке';
+                    try {
+                        const data = JSON.parse(xhr.responseText);
+                        if (data && data.error) message = data.error;
+                    } catch (err) {
+                        if (xhr.responseText) message = xhr.responseText;
+                    }
+                    showUploadError(message);
                 }
-            } catch (error) {
-                statusText.textContent = "Ошибка соединения";
-                statusText.classList.add('text-red-400');
-                console.error(error);
-            }
-        });
+            };
 
-        // Опционально: прогресс загрузки (если нужно точнее)
-        // Для этого лучше использовать XMLHttpRequest вместо fetch
+            xhr.onerror = function() {
+                finished = true;
+                stopPolling();
+                showUploadError('Ошибка соединения');
+            };
+
+            xhr.send(formData);
+        });
     </script>
 </body>
 </html>

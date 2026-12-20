@@ -40,10 +40,27 @@
         body { font-family: 'Inter', system-ui, sans-serif; }
 
         /* ===== Плеер ===== */
+        .watch-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 1.5rem;
+            align-items: start;
+        }
+        .watch-main {
+            width: var(--player-width, 100%);
+            max-width: 100%;
+            min-width: 0;
+            margin-inline: auto;
+        }
+        .watch-layout.comments-side {
+            grid-template-columns: var(--player-width, 50%) minmax(0, 1fr);
+        }
+        .watch-layout.comments-side .watch-main {
+            margin-inline: 0;
+        }
+
         .player-wrapper {
             width: 100%;
-            display: flex;
-            justify-content: center;
             background: #000;
             border-radius: 1.25rem;
             overflow: hidden;
@@ -53,17 +70,35 @@
             position: relative;
             background: #000;
             width: 100%;
-            /* Соотношение сторон устанавливается JS после loadedmetadata */
-            aspect-ratio: 16/9;
-            max-height: 90vh;
+            aspect-ratio: var(--video-ratio, 16 / 9);
         }
 
-        .player-container.is-vertical {
-            width: auto;
-            max-width: min(420px, 100%);
-            aspect-ratio: 9/16;
-            max-height: 88vh;
-            margin: 0 auto;
+        .player-container:fullscreen {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100vw !important;
+            height: 100vh !important;
+            width: 100dvw !important;
+            height: 100dvh !important;
+            max-width: none !important;
+            max-height: none !important;
+            aspect-ratio: auto !important;
+            border-radius: 0;
+            background: #000;
+        }
+        .player-container:fullscreen video {
+            width: var(--fs-video-width, 100%);
+            height: var(--fs-video-height, 100%);
+            max-width: 100vw;
+            max-height: 100vh;
+            max-width: 100dvw;
+            max-height: 100dvh;
+            flex: 0 0 auto;
+            object-fit: contain;
+        }
+        .player-container:fullscreen .custom-player-controls {
+            padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
         }
 
         video {
@@ -100,7 +135,22 @@
             transition: height 0.15s;
         }
         .player-container:hover .progress-bar-container { height: 6px; }
+        .progress-buffered {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+        }
+        .progress-buffered-range {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            background: rgba(255,255,255,0.35);
+            border-radius: 4px;
+        }
         .progress-bar {
+            position: relative;
+            z-index: 1;
             height: 100%;
             background: linear-gradient(90deg, #8b5cf6, #6d28d9);
             border-radius: 4px;
@@ -109,6 +159,7 @@
         }
         .progress-hover {
             position: absolute;
+            z-index: 2;
             top: 0; height: 100%;
             background: rgba(139,92,246,0.4);
             border-radius: 4px;
@@ -193,7 +244,110 @@
             .time-display { font-size: 11px; }
         }
 
+        /* ===== Кольцевой прогресс загрузки видео ===== */
+        @keyframes bufferRingPulse {
+            0%, 100% { filter: drop-shadow(0 0 0 rgba(139, 92, 246, 0)); }
+            50% { filter: drop-shadow(0 0 10px rgba(139, 92, 246, 0.65)); }
+        }
+        .buffering-ring-glow {
+            animation: bufferRingPulse 1.8s ease-in-out infinite;
+        }
+        @keyframes bufferRingSpin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .buffering-ring-spinner {
+            transform-origin: 60px 60px;
+            animation: bufferRingSpin 1.3s linear infinite;
+        }
+
+        /* ===== Ошибки и сбои подключения в плеере ===== */
+        .player-error {
+            position: absolute;
+            inset: 0;
+            z-index: 30;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+            overflow-y: auto;
+            background: rgba(9, 9, 11, 0.86);
+            backdrop-filter: blur(4px);
+            text-align: center;
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.2s ease, visibility 0.2s ease;
+        }
+        .player-error.visible {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+        }
+        .player-error-card {
+            max-width: min(30rem, 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.55rem;
+        }
+        .player-error-icon {
+            width: 3rem;
+            height: 3rem;
+            border-radius: 1rem;
+            background: rgba(239, 68, 68, 0.14);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            color: #f87171;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            flex-shrink: 0;
+        }
+        .player-error-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: #fff;
+            line-height: 1.3;
+        }
+        .player-error-message {
+            font-size: 0.85rem;
+            color: #d4d4d8;
+            line-height: 1.45;
+        }
+        .player-error-detail {
+            font-size: 0.72rem;
+            color: #a1a1aa;
+            line-height: 1.4;
+            word-break: break-word;
+        }
+        .player-error-detail:empty { display: none; }
+        .player-error-retry {
+            margin-top: 0.35rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            padding: 0.5rem 0.95rem;
+            border-radius: 0.75rem;
+            background: #7c3aed;
+            color: #fff;
+            font-size: 0.82rem;
+            font-weight: 600;
+            border: none;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .player-error-retry:hover { background: #8b5cf6; }
+
         /* ===== Комментарии ===== */
+        .comments-panel {
+            width: 100%;
+            max-width: 48rem;
+            min-width: 0;
+        }
+        @media (max-width: 640px) {
+            .watch-layout { gap: 1rem; }
+        }
         .comment-avatar {
             width: 32px; height: 32px; border-radius: 10px;
             background: #4c1d95;
@@ -251,16 +405,57 @@
     </div>
 </nav>
 
-<div class="max-w-screen-xl mx-auto px-3 sm:px-6 lg:px-8 pt-5 pb-12">
+<div id="watch-page" class="max-w-screen-xl mx-auto px-3 sm:px-6 lg:px-8 pt-5 pb-12">
+
+    <div id="watch-layout" class="watch-layout">
+    <div class="watch-main">
 
     <!-- ===== Плеер ===== -->
     <div class="player-wrapper shadow-2xl border border-zinc-800 mb-5">
         <div class="player-container" id="player-container">
-            <!-- Loading / Preview overlay -->
-            <div id="preview-overlay" class="absolute inset-0 bg-black/70 flex items-center justify-center z-10 transition-opacity duration-200" style="pointer-events:none">
+            <!-- Loading / Buffering overlay (кольцевой прогресс) -->
+            <div id="buffering-overlay" class="absolute inset-0 bg-black/60 flex items-center justify-center z-[15] transition-opacity duration-200" style="pointer-events:none">
                 <div class="flex flex-col items-center gap-3">
-                    <div class="w-14 h-14 border-3 border-zinc-700 border-t-violet-500 rounded-full animate-spin" style="border-width:3px"></div>
-                    <p class="text-white/60 text-sm">Загрузка...</p>
+                    <div class="relative w-20 h-20">
+                        <svg class="w-full h-full -rotate-90 buffering-ring-glow" viewBox="0 0 120 120">
+                            <defs>
+                                <linearGradient id="buffer-ring-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#8b5cf6"/>
+                                    <stop offset="100%" stop-color="#e9d5ff"/>
+                                </linearGradient>
+                            </defs>
+                            <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="7"/>
+                            <circle class="buffering-ring-spinner" cx="60" cy="60" r="58" fill="none"
+                                    stroke="rgba(167,139,250,0.45)" stroke-width="3" stroke-linecap="round"
+                                    stroke-dasharray="60 305"/>
+                            <circle id="buffering-ring" cx="60" cy="60" r="52" fill="none"
+                                    stroke="url(#buffer-ring-gradient)" stroke-width="7" stroke-linecap="round"
+                                    stroke-dasharray="326.73" stroke-dashoffset="326.73"
+                                    style="transition: stroke-dashoffset 0.25s ease-out;"/>
+                        </svg>
+                        <span id="buffering-percent" class="absolute inset-0 flex items-center justify-center text-sm font-semibold text-white/90">0%</span>
+                    </div>
+                    <p id="buffering-label" class="text-white/70 text-sm">Загрузка видео...</p>
+                </div>
+            </div>
+
+            <!-- Preview / Play / Error overlay -->
+            <div id="preview-overlay" class="absolute inset-0 bg-black/60 flex items-center justify-center z-10 opacity-0 transition-opacity duration-200" style="pointer-events:none">
+            </div>
+
+            <!-- Ошибки браузера и сбои подключения -->
+            <div id="player-error" class="player-error" role="alert" aria-hidden="true">
+                <div class="player-error-card">
+                    <div class="player-error-icon">
+                        <i id="player-error-icon" class="fa-solid fa-triangle-exclamation"></i>
+                    </div>
+                    <p id="player-error-title" class="player-error-title">Ошибка воспроизведения</p>
+                    <p id="player-error-message" class="player-error-message"></p>
+                    <p id="player-error-detail" class="player-error-detail"></p>
+                    <button type="button" id="player-retry-btn" class="player-error-retry">
+                        <i class="fa-solid fa-rotate-right"></i>
+                        <span>Повторить</span>
+                    </button>
                 </div>
             </div>
 
@@ -273,6 +468,7 @@
             <!-- Контролы -->
             <div class="custom-player-controls" id="player-controls">
                 <div class="progress-bar-container" id="progress-container">
+                    <div class="progress-buffered" id="progress-buffered"></div>
                     <div class="progress-bar" id="progress-bar"></div>
                     <div class="progress-hover" id="progress-hover"></div>
                 </div>
@@ -322,7 +518,7 @@
     </div>
 
     <!-- ===== Инфо о видео ===== -->
-    <div class="mb-6">
+    <div class="min-w-0">
         <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight leading-snug">{{ video.title }}</h1>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-zinc-500 text-sm mt-2">
             {% if owner %}
@@ -351,8 +547,10 @@
         {% endif %}
     </div>
 
+    </div><!-- /.watch-main -->
+
     <!-- ===== Комментарии ===== -->
-    <div id="comments" class="max-w-3xl">
+    <aside id="comments" class="comments-panel">
         <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
             <i class="fa-solid fa-comments text-violet-500"></i>
             Комментарии
@@ -421,20 +619,35 @@
             <p class="text-sm">Комментариев пока нет</p>
         </div>
         {% endif %}
-    </div>
+    </aside>
+    </div><!-- /.watch-layout -->
 </div>
 
 <script>
 // ==================== DOM ====================
+const watchPage  = document.getElementById('watch-page');
+const watchLayout = document.getElementById('watch-layout');
+const navbar     = document.querySelector('nav');
 const video      = document.getElementById('video-player');
 const playerCont = document.getElementById('player-container');
 const playerCtrl = document.getElementById('player-controls');
 const overlay    = document.getElementById('preview-overlay');
+const bufferingOverlay = document.getElementById('buffering-overlay');
+const bufferingRing    = document.getElementById('buffering-ring');
+const bufferingPercent = document.getElementById('buffering-percent');
+const bufferingLabel   = document.getElementById('buffering-label');
+const errorOverlay     = document.getElementById('player-error');
+const errorIcon        = document.getElementById('player-error-icon');
+const errorTitle       = document.getElementById('player-error-title');
+const errorMessage     = document.getElementById('player-error-message');
+const errorDetail      = document.getElementById('player-error-detail');
+const errorRetryBtn    = document.getElementById('player-retry-btn');
 
 const playBtn        = document.getElementById('play-btn');
 const progressCont   = document.getElementById('progress-container');
 const progressBar    = document.getElementById('progress-bar');
 const progressHover  = document.getElementById('progress-hover');
+const progressBuffered = document.getElementById('progress-buffered');
 const currentTimeTxt = document.getElementById('current-time');
 const durationTxt    = document.getElementById('duration');
 const volumeBtn      = document.getElementById('volume-btn');
@@ -453,6 +666,17 @@ let isPlaying = false;
 let currentQuality = null;
 let hideTimeout = null;
 let viewTracked = false;
+let suppressPromptOnMetadata = false;
+let pendingResumeTime = 0;
+let pendingAutoplay = false;
+
+const COMMENTS_MIN_WIDTH = 340;
+let videoRatio = 16 / 9;
+let layoutFrame = null;
+
+const BUFFER_RING_CIRCUMFERENCE = 2 * Math.PI * 52;
+bufferingRing.style.strokeDasharray = BUFFER_RING_CIRCUMFERENCE.toFixed(2);
+bufferingRing.style.strokeDashoffset = BUFFER_RING_CIRCUMFERENCE.toFixed(2);
 
 // ==================== Утилиты ====================
 function fmt(s) {
@@ -490,18 +714,11 @@ function buildQualityMenu() {
 function switchQuality(q) {
     if (q === currentQuality) { qualityMenu.classList.remove('active'); return; }
     const t = video.currentTime;
-    const wasPlaying = !video.paused;
+    const wasPlaying = !video.paused && !video.ended;
     currentQuality = q;
     localStorage.setItem('preferredQuality', q);
-    showOverlay(true);
-    suppressErrorUntil = Date.now() + 2000;
     retryCount = 0;
-    video.src = `/video/${VIDEO_ID}/${q}`;
-    video.load();
-    video.addEventListener('canplay', () => {
-        video.currentTime = t;
-        if (wasPlaying) video.play().catch(() => {});
-    }, { once: true });
+    retryPlayback({ autoplay: wasPlaying, time: t });
     buildQualityMenu();
     qualityMenu.classList.remove('active');
 }
@@ -515,6 +732,71 @@ function showOverlay(on) {
     overlay.style.opacity = on ? '1' : '0';
     // pointer-events всегда none — overlay никогда не перехватывает клики
     overlay.style.pointerEvents = 'none';
+}
+
+function showPlayPrompt() {
+    overlay.innerHTML = `
+        <div class="flex flex-col items-center gap-3 select-none">
+            <div class="w-16 h-16 bg-violet-600/30 rounded-full flex items-center justify-center">
+                <i class="fa-solid fa-play text-3xl text-violet-300 ml-1"></i>
+            </div>
+            <p class="text-white/70 text-sm">Нажмите для воспроизведения</p>
+        </div>`;
+    showOverlay(true);
+}
+
+function setBufferingProgress(percent) {
+    const value = Math.max(0, Math.min(100, percent));
+    const rounded = Math.round(value);
+    bufferingRing.style.strokeDashoffset =
+        (BUFFER_RING_CIRCUMFERENCE * (1 - value / 100)).toFixed(2);
+    bufferingPercent.textContent = rounded + '%';
+}
+
+function updateBufferedTimeline() {
+    if (!progressBuffered) return;
+    progressBuffered.innerHTML = '';
+    const duration = video.duration;
+    if (!isFinite(duration) || duration <= 0 || !video.buffered || video.buffered.length === 0) return;
+
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < video.buffered.length; i++) {
+        const start = video.buffered.start(i);
+        const end = video.buffered.end(i);
+        if (!(end > start)) continue;
+        const left = Math.max(0, Math.min(100, (start / duration) * 100));
+        const right = Math.max(0, Math.min(100, (end / duration) * 100));
+        if (right <= left) continue;
+        const range = document.createElement('div');
+        range.className = 'progress-buffered-range';
+        range.style.left = left + '%';
+        range.style.width = (right - left) + '%';
+        fragment.appendChild(range);
+    }
+    progressBuffered.appendChild(fragment);
+}
+
+function updateBufferedProgress() {
+    let percent = 0;
+    const duration = video.duration;
+    if (isFinite(duration) && duration > 0 && video.buffered && video.buffered.length > 0) {
+        let bufferedSeconds = 0;
+        for (let i = 0; i < video.buffered.length; i++) {
+            bufferedSeconds += video.buffered.end(i) - video.buffered.start(i);
+        }
+        percent = (bufferedSeconds / duration) * 100;
+    }
+    setBufferingProgress(percent);
+    updateBufferedTimeline();
+}
+
+function showBuffering(on, label, resetProgress = false) {
+    if (label) bufferingLabel.textContent = label;
+    bufferingOverlay.style.opacity = on ? '1' : '0';
+    if (on) {
+        if (resetProgress) setBufferingProgress(0);
+        else updateBufferedProgress();
+    }
 }
 
 // ==================== Progress ====================
@@ -597,7 +879,7 @@ playerCont.addEventListener('mouseleave', () => {
 if (IS_MOBILE) {
     let tapTimer = null;
     playerCont.addEventListener('touchend', e => {
-        if (e.target.closest('.custom-player-controls')) return;
+        if (e.target.closest('.custom-player-controls, #player-error')) return;
         e.preventDefault();
 
         if (tapTimer) {
@@ -605,13 +887,7 @@ if (IS_MOBILE) {
             clearTimeout(tapTimer);
             tapTimer = null;
             togglePlay(); // на всякий случай гарантируем воспроизведение
-            if (!document.fullscreenElement) {
-                playerCont.requestFullscreen().catch(() => {});
-                fullscreenBtn.innerHTML = '<i class="fa-solid fa-compress"></i>';
-            } else {
-                document.exitFullscreen();
-                fullscreenBtn.innerHTML = '<i class="fa-solid fa-expand"></i>';
-            }
+            toggleFullscreen();
             return;
         }
 
@@ -635,8 +911,59 @@ video.addEventListener('pause', () => {
     playBtn.innerHTML = '<i class="fa-solid fa-play"></i>';
     showControls();
 });
-video.addEventListener('waiting', () => showOverlay(true));
-video.addEventListener('playing', () => showOverlay(false));
+video.addEventListener('waiting', () => {
+    if (playerErrorType === 'offline') return;
+    showOverlay(false);
+    showBuffering(true, video.currentTime > 0 ? 'Буферизация...' : 'Загрузка видео...');
+    armStallTimer();
+});
+video.addEventListener('stalled', () => {
+    if (!video.paused && !video.ended) {
+        showOverlay(false);
+        showBuffering(true, 'Загрузка видео...');
+        if (video.readyState < 3) armStallTimer();
+    }
+});
+video.addEventListener('playing', () => {
+    clearStallTimer();
+    if (playerErrorType && !isFinalPlayerError()) hidePlayerError();
+    showOverlay(false);
+    showBuffering(false);
+});
+video.addEventListener('canplay', () => {
+    clearStallTimer();
+    if (playerErrorType && !isFinalPlayerError()) hidePlayerError();
+    if (pendingAutoplay) {
+        pendingAutoplay = false;
+        suppressPromptOnMetadata = false;
+        video.play().catch(() => {
+            showBuffering(false);
+            if (!isFinalPlayerError()) showPlayPrompt();
+        });
+    } else if (video.paused && suppressPromptOnMetadata) {
+        suppressPromptOnMetadata = false;
+        showBuffering(false);
+        showPlayPrompt();
+    }
+});
+video.addEventListener('seeking', () => {
+    showOverlay(false);
+    showBuffering(true, 'Перемотка...');
+    armStallTimer();
+});
+video.addEventListener('seeked', () => {
+    clearStallTimer();
+    updateBufferedProgress();
+    if (playerErrorType === 'timeout') hidePlayerError();
+    if (video.paused || video.readyState >= 3) {
+        showBuffering(false);
+    }
+});
+video.addEventListener('progress', () => {
+    updateBufferedProgress();
+    if (stallTimer) armStallTimer();
+});
+video.addEventListener('durationchange', updateBufferedProgress);
 video.addEventListener('timeupdate', updateProgress);
 video.addEventListener('ended', () => {
     isPlaying = false;
@@ -648,7 +975,7 @@ video.addEventListener('ended', () => {
 playBtn.addEventListener('click', e => { e.stopPropagation(); togglePlay(); });
 
 playerCont.addEventListener('click', e => {
-    if (e.target.closest('.custom-player-controls')) return;
+    if (e.target.closest('.custom-player-controls, #player-error')) return;
     if (speedMenu.classList.contains('active') || qualityMenu.classList.contains('active')) {
         speedMenu.classList.remove('active');
         qualityMenu.classList.remove('active');
@@ -685,21 +1012,95 @@ qualityBtn.addEventListener('click', e => {
 });
 
 // ==================== Полный экран ====================
+function isPlayerFullscreen() {
+    return document.fullscreenElement === playerCont ||
+        document.webkitFullscreenElement === playerCont;
+}
+
+function updateFullscreenVideoSize() {
+    if (!isPlayerFullscreen()) {
+        playerCont.style.removeProperty('--fs-video-width');
+        playerCont.style.removeProperty('--fs-video-height');
+        return;
+    }
+
+    const rect = playerCont.getBoundingClientRect();
+    const vw = rect.width || window.innerWidth;
+    const vh = rect.height || window.innerHeight;
+    if (!vw || !vh) return;
+
+    const ratio = videoRatio > 0 ? videoRatio : 16 / 9;
+    let width, height;
+    if (vw / vh > ratio) {
+        // Экран шире видео (вертикальное видео в альбомной ориентации):
+        // вписываем по высоте — полосы слева и справа.
+        height = vh;
+        width = vh * ratio;
+    } else {
+        // Экран уже видео (в том числе портретная ориентация):
+        // вписываем по ширине — полосы сверху и снизу.
+        width = vw;
+        height = vw / ratio;
+    }
+
+    playerCont.style.setProperty('--fs-video-width', `${Math.max(1, Math.floor(width))}px`);
+    playerCont.style.setProperty('--fs-video-height', `${Math.max(1, Math.floor(height))}px`);
+}
+
+function enterPlayerFullscreen() {
+    const request = playerCont.requestFullscreen || playerCont.webkitRequestFullscreen;
+    if (!request) {
+        if (typeof video.webkitEnterFullscreen === 'function') {
+            video.webkitEnterFullscreen();
+        }
+        return;
+    }
+    try {
+        const result = request.call(playerCont);
+        if (result && typeof result.then === 'function') {
+            result.then(() => updateFullscreenVideoSize()).catch(() => {});
+        } else {
+            setTimeout(updateFullscreenVideoSize, 0);
+        }
+    } catch (_) {}
+}
+
+function exitPlayerFullscreen() {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (!exit) return;
+    try {
+        const result = exit.call(document);
+        if (result && typeof result.catch === 'function') result.catch(() => {});
+    } catch (_) {}
+}
+
+function toggleFullscreen() {
+    if (!isPlayerFullscreen()) enterPlayerFullscreen();
+    else exitPlayerFullscreen();
+}
+
+function handleFullscreenChange() {
+    const fullscreen = isPlayerFullscreen();
+    fullscreenBtn.innerHTML = fullscreen
+        ? '<i class="fa-solid fa-compress"></i>'
+        : '<i class="fa-solid fa-expand"></i>';
+
+    if (fullscreen) {
+        updateFullscreenVideoSize();
+        showControls();
+    } else {
+        playerCont.style.removeProperty('--fs-video-width');
+        playerCont.style.removeProperty('--fs-video-height');
+    }
+    schedulePlayerLayout();
+}
+
 fullscreenBtn.addEventListener('click', e => {
     e.stopPropagation();
-    if (!document.fullscreenElement) {
-        playerCont.requestFullscreen().catch(() => {});
-        fullscreenBtn.innerHTML = '<i class="fa-solid fa-compress"></i>';
-    } else {
-        document.exitFullscreen();
-        fullscreenBtn.innerHTML = '<i class="fa-solid fa-expand"></i>';
-    }
+    toggleFullscreen();
 });
-document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement) {
-        fullscreenBtn.innerHTML = '<i class="fa-solid fa-expand"></i>';
-    }
-});
+document.addEventListener('fullscreenchange', handleFullscreenChange);
+document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
 // Закрытие меню при клике вне
 document.addEventListener('click', e => {
@@ -707,53 +1108,388 @@ document.addEventListener('click', e => {
     if (!qualityBtn.contains(e.target) && !qualityMenu.contains(e.target)) qualityMenu.classList.remove('active');
 });
 
-// ==================== Ошибки ====================
+// ==================== Ошибки и сбои подключения ====================
+const MAX_SOURCE_RETRIES = 3;
+const RETRY_DELAYS = [600, 1200, 1800];
+const STALL_TIMEOUT = 10000;
+const MEDIA_ERROR_NAMES = {
+    1: 'MEDIA_ERR_ABORTED',
+    2: 'MEDIA_ERR_NETWORK',
+    3: 'MEDIA_ERR_DECODE',
+    4: 'MEDIA_ERR_SRC_NOT_SUPPORTED',
+};
+
 let retryCount = 0;
-let suppressErrorUntil = 0; // окно времени, когда error — ожидаемый побочный эффект switchQuality()
+let retryTimer = null;
+let stallTimer = null;
+let playerErrorType = null;
+let errorProbeSeq = 0;
+let lastErrorWasPlaying = false;
+let lastErrorTime = 0;
+
+function clearRetryTimer() {
+    if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+    }
+}
+
+function clearStallTimer() {
+    if (stallTimer) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+    }
+}
+
+function rememberPlaybackState() {
+    lastErrorTime = Number.isFinite(video.currentTime) ? Math.max(0, video.currentTime) : 0;
+    lastErrorWasPlaying = !video.ended && (!video.paused || isPlaying);
+}
+
+function isFinalPlayerError() {
+    return playerErrorType === 'offline' ||
+        playerErrorType === 'network' ||
+        playerErrorType === 'decode' ||
+        playerErrorType === 'source' ||
+        playerErrorType === 'media';
+}
+
+function isVideoFullyBuffered() {
+    if (!video.buffered || !video.buffered.length || !Number.isFinite(video.duration)) return false;
+    return video.buffered.end(video.buffered.length - 1) >= video.duration - 0.25;
+}
+
+function describeMediaError(err) {
+    const code = err ? err.code : 0;
+    if (code === 2) {
+        return {
+            type: 'network',
+            icon: 'fa-wifi',
+            title: 'Ошибка сети',
+            message: 'Не удалось загрузить видеопоток. Проверьте подключение к интернету.',
+        };
+    }
+    if (code === 3) {
+        return {
+            type: 'decode',
+            icon: 'fa-film',
+            title: 'Ошибка декодирования',
+            message: 'Браузер не смог декодировать видеопоток.',
+        };
+    }
+    if (code === 4) {
+        return {
+            type: 'source',
+            icon: 'fa-file-circle-xmark',
+            title: 'Видео недоступно',
+            message: 'Файл не найден или формат не поддерживается браузером.',
+        };
+    }
+    return {
+        type: 'media',
+        icon: 'fa-triangle-exclamation',
+        title: 'Ошибка воспроизведения',
+        message: 'Браузер сообщил об ошибке при воспроизведении видео.',
+    };
+}
+
+function getErrorDetail(err, extra) {
+    const parts = [];
+    if (err && err.code) {
+        parts.push(`${MEDIA_ERROR_NAMES[err.code] || 'MEDIA_ERR'} (код ${err.code})`);
+        if (err.message) parts.push(err.message);
+    }
+    if (currentQuality) parts.push(`качество ${currentQuality}`);
+    if (extra) parts.push(extra);
+    return parts.join(' • ');
+}
+
+function showPlayerError(type, info, detail) {
+    playerErrorType = type;
+    errorIcon.className = 'fa-solid ' + (info.icon || 'fa-triangle-exclamation');
+    errorTitle.textContent = info.title || 'Ошибка воспроизведения';
+    errorMessage.textContent = info.message || '';
+    errorDetail.textContent = detail || '';
+    errorOverlay.classList.add('visible');
+    errorOverlay.setAttribute('aria-hidden', 'false');
+    showOverlay(false);
+    showBuffering(false);
+    return ++errorProbeSeq;
+}
+
+function hidePlayerError() {
+    errorOverlay.classList.remove('visible');
+    errorOverlay.setAttribute('aria-hidden', 'true');
+    playerErrorType = null;
+    errorProbeSeq++;
+}
+
+function armStallTimer() {
+    clearStallTimer();
+    stallTimer = setTimeout(() => {
+        stallTimer = null;
+        if (video.ended || !video.src) return;
+        if (!video.paused && video.readyState >= 3) return;
+        if (isVideoFullyBuffered()) return;
+        rememberPlaybackState();
+        showPlayerError('timeout', {
+            icon: 'fa-wifi',
+            title: 'Проблемы с подключением',
+            message: 'Сервер не отвечает или соединение нестабильно. Данные видео перестали поступать.',
+        }, getErrorDetail(null, `ожидание данных дольше ${Math.round(STALL_TIMEOUT / 1000)} с`));
+    }, STALL_TIMEOUT);
+}
+
+function scheduleRetry(fn, delay) {
+    clearRetryTimer();
+    retryTimer = setTimeout(() => {
+        retryTimer = null;
+        fn();
+    }, delay);
+}
+
+function applyPendingResumeTime() {
+    if (pendingResumeTime <= 0) return;
+    const t = pendingResumeTime;
+    pendingResumeTime = 0;
+    const maxT = Number.isFinite(video.duration) ? Math.max(0, video.duration - 0.05) : t;
+    try {
+        video.currentTime = Math.min(t, maxT);
+    } catch (_) {}
+}
+
+function retryPlayback({ autoplay = false, time = 0 } = {}) {
+    if (!navigator.onLine) {
+        showOfflineError(null, false);
+        return;
+    }
+    clearRetryTimer();
+    clearStallTimer();
+    pendingResumeTime = Number.isFinite(time) && time > 0 ? time : 0;
+    pendingAutoplay = !!autoplay;
+    suppressPromptOnMetadata = true;
+    hidePlayerError();
+    showOverlay(false);
+    video.src = `/video/${VIDEO_ID}/${currentQuality}`;
+    video.load();
+    showBuffering(true, 'Загрузка видео...', true);
+    armStallTimer();
+}
+
+function showOfflineError(mediaErr, remember = true) {
+    clearRetryTimer();
+    clearStallTimer();
+    if (remember) rememberPlaybackState();
+    showPlayerError('offline', {
+        icon: 'fa-wifi',
+        title: 'Нет подключения к интернету',
+        message: 'Проверьте сетевое подключение. Загрузка видео возобновится автоматически после восстановления связи.',
+    }, mediaErr ? getErrorDetail(mediaErr) : getErrorDetail(null, 'браузер не в сети'));
+}
+
+async function extractServerMessage(response) {
+    try {
+        const text = await response.text();
+        if (!text) return '';
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+        let message = text;
+
+        if (contentType.includes('application/json')) {
+            try {
+                const data = JSON.parse(text);
+                if (typeof data === 'string') {
+                    message = data;
+                } else if (data && typeof data === 'object') {
+                    const value = data.error ?? data.message ?? data.detail ?? data.comment ?? data.msg;
+                    message = value == null ? '' : (typeof value === 'string' ? value : JSON.stringify(value));
+                }
+            } catch (_) {
+                message = text;
+            }
+        } else if (/<[a-z][\s\S]*>/i.test(text)) {
+            const doc = new DOMParser().parseFromString(text, 'text/html');
+            message = doc.body ? doc.body.textContent : '';
+        }
+
+        message = message.replace(/\s+/g, ' ').trim();
+        if (message.length > 300) {
+            message = message.slice(0, 300).trimEnd() + '…';
+        }
+        return message;
+    } catch (_) {
+        return '';
+    }
+}
+
+async function probeVideoSource(url) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+        const response = await fetch(url, {
+            method: 'GET',
+            headers: { 'Range': 'bytes=0-0' },
+            cache: 'no-store',
+            signal: controller.signal,
+        });
+        if (!response.ok) {
+            const serverMessage = await extractServerMessage(response);
+            return { status: response.status, ok: false, serverMessage };
+        }
+        if (response.body && response.body.cancel) {
+            response.body.cancel().catch(() => {});
+        }
+        return { status: response.status, ok: true, serverMessage: '' };
+    } catch (err) {
+        return { networkError: true, aborted: err && err.name === 'AbortError' };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function showFinalPlaybackError(err) {
+    clearRetryTimer();
+    clearStallTimer();
+    const info = describeMediaError(err);
+    const seq = showPlayerError(info.type, info, getErrorDetail(err));
+    const url = video.currentSrc || video.src || `/video/${VIDEO_ID}/${currentQuality}`;
+
+    probeVideoSource(url).then(result => {
+        if (!result || seq !== errorProbeSeq || !errorOverlay.classList.contains('visible')) return;
+        let extra = '';
+        let patch = null;
+        let serverMessage = '';
+
+        if (result.aborted) {
+            extra = 'сервер не ответил вовремя';
+        } else if (result.networkError) {
+            extra = 'нет соединения с сервером';
+        } else if (!result.ok) {
+            extra = `HTTP ${result.status}`;
+            serverMessage = result.serverMessage || '';
+            if (result.status === 404) {
+                patch = {
+                    type: 'source', icon: 'fa-file-circle-xmark',
+                    title: 'Видео недоступно',
+                    message: 'Файл видео не найден на сервере (HTTP 404).',
+                };
+            } else if (result.status === 401 || result.status === 403) {
+                patch = {
+                    type: 'source', icon: 'fa-lock',
+                    title: 'Доступ запрещён',
+                    message: `Сервер отклонил запрос видео (HTTP ${result.status}).`,
+                };
+            } else if (result.status === 405) {
+                patch = {
+                    type: 'source', icon: 'fa-ban',
+                    title: 'Видео отключено',
+                    message: 'Сервер отключил раздачу видео (HTTP 405).',
+                };
+            } else if (result.status >= 500) {
+                patch = {
+                    type: 'source', icon: 'fa-server',
+                    title: 'Ошибка сервера',
+                    message: `Сервер вернул ошибку при загрузке видео (HTTP ${result.status}).`,
+                };
+            } else {
+                patch = {
+                    type: 'source', icon: 'fa-circle-exclamation',
+                    title: 'Ошибка запроса видео',
+                    message: `Сервер вернул ошибку (HTTP ${result.status}).`,
+                };
+            }
+        } else {
+            extra = `сервер ответил HTTP ${result.status}`;
+        }
+
+        if (patch) {
+            playerErrorType = patch.type;
+            errorIcon.className = 'fa-solid ' + patch.icon;
+            errorTitle.textContent = patch.title;
+            errorMessage.textContent = patch.message;
+        }
+        const detailText = getErrorDetail(err, extra);
+        errorDetail.textContent = serverMessage
+            ? `${detailText ? detailText + ' • ' : ''}ответ сервера: «${serverMessage}»`
+            : detailText;
+    });
+}
+
+errorRetryBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    clearRetryTimer();
+    retryCount = 0;
+    retryPlayback({ autoplay: lastErrorWasPlaying, time: lastErrorTime });
+});
 
 video.addEventListener('error', () => {
-    // MEDIA_ERR_ABORTED (код 1) — это штатное прерывание при смене src/load(),
-    // а не реальный сбой воспроизведения. Игнорируем его всегда.
-    if (video.error && video.error.code === 1) return;
-    // Игнорируем ошибки, возникшие сразу после нашей же смены качества/перезагрузки.
-    if (Date.now() < suppressErrorUntil) return;
+    const mediaError = video.error;
+    // MEDIA_ERR_ABORTED (код 1) — штатное прерывание при смене src/load().
+    if (mediaError && mediaError.code === 1) return;
+
+    clearStallTimer();
+    clearRetryTimer();
+    rememberPlaybackState();
+
+    if (navigator.onLine === false) {
+        showOfflineError(mediaError, false);
+        return;
+    }
 
     retryCount++;
+    const info = describeMediaError(mediaError);
+    const detail = getErrorDetail(mediaError);
 
-    if (retryCount <= 3) {
-        // Сначала пробуем просто перезагрузить тот же поток (частая причина —
-        // временная сетевая заминка, а не битый файл).
-        const t = video.currentTime;
-        const wasPlaying = !video.paused;
-        suppressErrorUntil = Date.now() + 2000;
-        video.load();
-        video.addEventListener('loadedmetadata', () => {
-            video.currentTime = t;
-            if (wasPlaying) video.play().catch(() => {});
-        }, { once: true });
+    if (retryCount <= MAX_SOURCE_RETRIES) {
+        const attempt = retryCount;
+        showPlayerError(`${info.type}-retry`, {
+            icon: info.icon,
+            title: info.title,
+            message: `${info.message} Переподключение… попытка ${attempt} из ${MAX_SOURCE_RETRIES}.`,
+        }, detail);
+        const delay = RETRY_DELAYS[attempt - 1] || 1200;
+        scheduleRetry(() => {
+            retryPlayback({ autoplay: lastErrorWasPlaying, time: lastErrorTime });
+        }, delay);
         return;
     }
 
-    if (retryCount === 4 && currentQuality !== AVAILABLE_QUALITIES[0]) {
+    if (retryCount === MAX_SOURCE_RETRIES + 1 && currentQuality !== AVAILABLE_QUALITIES[0]) {
+        const fallbackQuality = AVAILABLE_QUALITIES[0];
+        showPlayerError(`${info.type}-fallback`, {
+            icon: info.icon,
+            title: info.title,
+            message: `${info.message} Пробуем переключиться на качество ${fallbackQuality}…`,
+        }, detail);
         retryCount = 0;
-        switchQuality(AVAILABLE_QUALITIES[0]);
+        scheduleRetry(() => {
+            currentQuality = fallbackQuality;
+            localStorage.setItem('preferredQuality', currentQuality);
+            buildQualityMenu();
+            retryPlayback({ autoplay: lastErrorWasPlaying, time: lastErrorTime });
+        }, 700);
         return;
     }
 
-    overlay.innerHTML = `
-        <div class="text-center px-6">
-            <i class="fa-solid fa-circle-exclamation text-3xl text-red-400 mb-3 block"></i>
-            <p class="font-medium text-white">Не удалось загрузить видео</p>
-            <p class="text-zinc-500 text-sm mt-1">Проверьте наличие файлов в папке videos/</p>
-        </div>`;
-    showOverlay(true);
+    suppressPromptOnMetadata = false;
+    showFinalPlaybackError(mediaError);
+});
+
+window.addEventListener('offline', () => {
+    if (!currentQuality) return;
+    showOfflineError();
+});
+
+window.addEventListener('online', () => {
+    if (playerErrorType !== 'offline') return;
+    retryCount = 0;
+    retryPlayback({ autoplay: lastErrorWasPlaying, time: lastErrorTime });
 });
 
 // ==================== Клавиатура ====================
 document.addEventListener('keydown', e => {
     if (e.target.matches('input, textarea, select')) return;
     switch (e.code) {
-        case 'Space': e.preventDefault(); togglePlay(); break;
+        case 'Space': e.preventDefault(); if (!playerErrorType) togglePlay(); break;
         case 'ArrowLeft': e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 5); break;
         case 'ArrowRight': e.preventDefault(); video.currentTime = Math.min(video.duration, video.currentTime + 5); break;
         case 'ArrowUp': e.preventDefault(); volumeSlider.value = Math.min(100, +volumeSlider.value + 10); updateVolumeUI(); break;
@@ -764,36 +1500,96 @@ document.addEventListener('keydown', e => {
 });
 
 // ==================== Init ====================
-function setAspectRatio(w, h) {
-    const ratio = w / h;
-    const isVertical = h > w;
-    if (isVertical) {
-        playerCont.classList.add('is-vertical');
-        playerCont.style.aspectRatio = '9/16';
-    } else {
-        playerCont.classList.remove('is-vertical');
-        // Используем реальное соотношение видео, но не уже 16:9 и не выше 90vh
-        playerCont.style.aspectRatio = `${w}/${h}`;
+function updatePlayerLayout() {
+    if (!watchLayout || !watchPage) return;
+    const availableWidth = watchLayout.clientWidth;
+    if (!availableWidth) return;
+
+    // Плеер подстраивается под соотношение сторон видео, но целиком
+    // помещается в видимую область экрана (под шапкой).
+    const navHeight = navbar ? navbar.getBoundingClientRect().height : 0;
+    const pageStyles = getComputedStyle(watchPage);
+    const topPadding = parseFloat(pageStyles.paddingTop) || 0;
+    const maxHeight = Math.max(140, window.innerHeight - navHeight - topPadding - 16);
+
+    let playerWidth = availableWidth;
+    let playerHeight = playerWidth / videoRatio;
+    if (playerHeight > maxHeight) {
+        playerHeight = maxHeight;
+        playerWidth = playerHeight * videoRatio;
     }
+    playerWidth = Math.min(availableWidth, Math.floor(playerWidth));
+
+    // Если сбоку от плеера остаётся достаточно места — переносим туда комментарии.
+    const gap = parseFloat(getComputedStyle(watchLayout).columnGap) || 24;
+    const freeWidth = availableWidth - playerWidth;
+    const sideComments = freeWidth >= COMMENTS_MIN_WIDTH + gap;
+
+    watchLayout.style.setProperty('--player-width', `${playerWidth}px`);
+    watchLayout.classList.toggle('comments-side', sideComments);
+}
+
+function schedulePlayerLayout() {
+    if (layoutFrame) return;
+    layoutFrame = requestAnimationFrame(() => {
+        layoutFrame = null;
+        updatePlayerLayout();
+    });
+}
+
+function setAspectRatio(w, h) {
+    if (!w || !h) return;
+    videoRatio = w / h;
+    watchLayout.style.setProperty('--video-ratio', `${w} / ${h}`);
+    updatePlayerLayout();
+    updateFullscreenVideoSize();
+}
+
+let viewportSettleTimer = null;
+function handleViewportChange() {
+    schedulePlayerLayout();
+    updateFullscreenVideoSize();
+    if (viewportSettleTimer) clearTimeout(viewportSettleTimer);
+    viewportSettleTimer = setTimeout(() => {
+        viewportSettleTimer = null;
+        updatePlayerLayout();
+        updateFullscreenVideoSize();
+    }, 250);
+}
+
+window.addEventListener('resize', handleViewportChange);
+window.addEventListener('orientationchange', handleViewportChange);
+if (screen.orientation && screen.orientation.addEventListener) {
+    screen.orientation.addEventListener('change', handleViewportChange);
+}
+if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', handleViewportChange);
+}
+if ('ResizeObserver' in window) {
+    new ResizeObserver(schedulePlayerLayout).observe(watchLayout);
 }
 
 function initPlayer() {
     currentQuality = getBestQuality();
-    video.src = `/video/${VIDEO_ID}/${currentQuality}`;
+    updatePlayerLayout();
+    clearRetryTimer();
+    clearStallTimer();
+    hidePlayerError();
+    retryCount = 0;
     video.volume = 0.7;
     volumeSlider.value = 70;
     updateVolumeUI();
     buildQualityMenu();
 
-    // Показываем overlay с кнопкой play (но не блокируем клики)
-    overlay.style.opacity = '1';
-    overlay.innerHTML = `
-        <div class="flex flex-col items-center gap-3 select-none">
-            <div class="w-16 h-16 bg-violet-600/30 rounded-full flex items-center justify-center">
-                <i class="fa-solid fa-play text-3xl text-violet-300 ml-1"></i>
-            </div>
-            <p class="text-white/70 text-sm">Нажмите для воспроизведения</p>
-        </div>`;
+    if (!navigator.onLine) {
+        showOfflineError();
+        return;
+    }
+
+    showBuffering(true, 'Загрузка видео...', true);
+    showPlayPrompt();
+    armStallTimer();
+    video.src = `/video/${VIDEO_ID}/${currentQuality}`;
 }
 
 // Адаптируем размер плеера под реальные размеры видео — но только один раз,
@@ -804,6 +1600,16 @@ video.addEventListener('loadedmetadata', () => {
     if (!aspectRatioLocked && video.videoWidth && video.videoHeight) {
         setAspectRatio(video.videoWidth, video.videoHeight);
         aspectRatioLocked = true;
+    }
+    updateBufferedProgress();
+    applyPendingResumeTime();
+
+    if (video.paused && !pendingAutoplay) {
+        suppressPromptOnMetadata = false;
+        clearStallTimer();
+        if (playerErrorType) hidePlayerError();
+        showBuffering(false);
+        showPlayPrompt();
     }
 });
 
