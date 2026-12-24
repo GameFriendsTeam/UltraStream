@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 from thumbnail import generate_thumbnail_from_video
 from util.encoder import get_available_encoders
-from util.helper import energy_effective, preset_for, add_suffix_to_filename
+from util.helper import energy_effective, preset_for, add_suffix_to_filename, calculate_resolution_for_format, \
+	get_aspect_ratio
 
 # Порядок предпочтения энкодеров для каждого кодека.
 # Сначала идут энкодеры, принимающие обычные (software) кадры,
@@ -62,27 +63,6 @@ def in_B_not_in_A(A: list, B: list) -> list:
 def resolution_sorts(ls: list) -> list:
     return sorted(ls, key=lambda x: int(x.rstrip('p')), reverse=True)
 
-
-def get_aspect_ratio(width: int, height: int) -> str:
-    if width == height:
-        return 'square'
-    elif height > width:
-        return 'vertical'
-    else:
-        return 'horizontal'
-
-
-def calculate_resolution_for_format(height: int, aspect_ratio: str) -> tuple[int, int]:
-    if aspect_ratio == 'vertical':
-        width = int(height * 9 / 16)
-    elif aspect_ratio == 'square':
-        width = height
-    else:
-        width = int(height * 16 / 9)
-    # Выравниваем до чётного (требование большинства кодеков)
-    width = width if width % 2 == 0 else width + 1
-    height = height if height % 2 == 0 else height + 1
-    return (width, height)
 
 
 def get_video_metadata_ffprobe(video_path: str) -> dict[str, Any]:
@@ -199,8 +179,6 @@ def get_videos(dir: str = './videos') -> dict[str, dict[str, Any]]:
     return videos
 
 
-def get_bitrate(height: int, width: int, fps: int, bpp: float):
-    return height * width * fps * bpp
 
 
 def run_ffmpeg_with_progress(

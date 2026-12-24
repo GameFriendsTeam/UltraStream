@@ -3,58 +3,427 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Стрим</title>
+<title>{% if stream_info %}Трансляция{% else %}Смотреть трансляцию{% endif %} — UltraStream</title>
 <style>
-  body{
-    margin:0; min-height:100vh;
-    display:flex; align-items:center; justify-content:center;
-    background:#0b0d10; color:#9aa1a9;
-    font-family:-apple-system,"Segoe UI",Roboto,sans-serif;
-    padding:16px;
+  :root {
+    color-scheme: dark;
+    --bg: #09090b;
+    --card: #111114;
+    --card-border: #232329;
+    --text: #f4f4f5;
+    --muted: #a1a1aa;
+    --accent: #8b5cf6;
+    --accent-strong: #7c3aed;
+    --live: #34d399;
+    --danger: #f87171;
   }
-  .wrap{ width:100%; max-width:960px; }
-  video{
-    width:100%; aspect-ratio:16/9;
-    background:#000; display:block;
-    border-radius:2px;
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(900px 420px at 15% -10%, rgba(124, 58, 237, 0.18), transparent 60%),
+      radial-gradient(700px 360px at 100% 0%, rgba(59, 130, 246, 0.10), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    padding: 20px 16px 44px;
   }
-  p{ font-size:13px; text-align:center; margin-top:10px; }
+  .page { width: 100%; max-width: 1080px; margin: 0 auto; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    margin-bottom: 20px;
+  }
+  .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
+  .brand-mark {
+    width: 36px; height: 36px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 16px; letter-spacing: -0.03em;
+    background: linear-gradient(135deg, #8b5cf6, #4f46e5);
+  }
+  .brand-name { font-weight: 650; letter-spacing: -0.02em; }
+  .top-right { display: flex; align-items: center; gap: 12px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 11px; border-radius: 999px; border: 1px solid var(--card-border);
+    background: rgba(24, 24, 27, 0.8); color: var(--muted); font-size: 12.5px; font-weight: 600;
+  }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: #a1a1aa; }
+  .badge.live { color: var(--live); border-color: rgba(52, 211, 153, 0.3); background: rgba(6, 78, 59, 0.22); }
+  .badge.live .dot { background: var(--live); box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.12); }
+  .back-link { color: var(--muted); text-decoration: none; font-size: 13px; }
+  .back-link:hover { color: var(--text); }
+
+  .card, .player-card {
+    background: rgba(17, 17, 20, 0.9);
+    border: 1px solid var(--card-border);
+    border-radius: 18px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+  }
+  .setup-card { padding: 22px; margin-bottom: 20px; }
+  .setup-card h1 { margin: 0 0 6px; font-size: 20px; letter-spacing: -0.02em; }
+  .watch-head { margin: 4px 0 14px; }
+  .watch-head h1 { margin: 0; font-size: 19px; letter-spacing: -0.02em; font-weight: 650; }
+  .watch-head code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.86em; color: #c4b5fd; background: rgba(139, 92, 246, 0.12);
+    border: 1px solid rgba(139, 92, 246, 0.25); padding: 2px 7px; border-radius: 8px;
+  }
+  .muted { color: var(--muted); font-size: 13.5px; line-height: 1.5; margin: 0; }
+  .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 18px 0 12px; }
+  .field label { display: block; color: var(--muted); font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+  .copyrow { display: flex; gap: 8px; }
+  .copyrow input {
+    flex: 1; min-width: 0; height: 38px; padding: 0 12px;
+    background: #0b0b0e; border: 1px solid #2b2b33; border-radius: 10px;
+    color: var(--text); font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    outline: none;
+  }
+  .copyrow input:focus { border-color: var(--accent); }
+  .meta-row {
+    display: flex; flex-wrap: wrap; gap: 8px 20px;
+    color: var(--muted); font-size: 12.5px; margin-top: 6px;
+  }
+  .meta-row b { color: #d4d4d8; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 12.5px; line-height: 1.55; margin: 12px 0 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+
+  .btn {
+    appearance: none; display: inline-flex; align-items: center; justify-content: center;
+    height: 38px; padding: 0 15px; border-radius: 10px;
+    border: 1px solid #2b2b33; background: #18181b; color: var(--text);
+    font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
+  }
+  .btn:hover { background: #202027; border-color: #3a3a44; }
+  .btn:disabled { opacity: 0.55; cursor: default; }
+  .btn.small { height: 38px; padding: 0 12px; white-space: nowrap; }
+  .btn.danger { color: #fca5a5; border-color: rgba(248, 113, 113, 0.32); background: rgba(127, 29, 29, 0.16); }
+  .btn.danger:hover { background: rgba(127, 29, 29, 0.3); border-color: rgba(248, 113, 113, 0.55); }
+
+  .video-wrap { position: relative; background: #000; aspect-ratio: 16 / 9; width: 100%; }
+  .video-wrap video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
+  .overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; text-align: center; padding: 20px;
+    background: rgba(0, 0, 0, 0.58); color: #e4e4e7; font-size: 14px;
+    transition: opacity 0.2s; pointer-events: none;
+  }
+  .overlay.hidden { opacity: 0; visibility: hidden; }
+  .spinner {
+    width: 26px; height: 26px; border-radius: 50%;
+    border: 2.5px solid rgba(255, 255, 255, 0.18); border-top-color: #a78bfa;
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .player-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px 16px; padding: 13px 16px 0;
+  }
+  .qualities { display: flex; flex-wrap: wrap; gap: 6px; }
+  .quality {
+    appearance: none; height: 30px; padding: 0 11px; border-radius: 999px;
+    border: 1px solid #2c2c35; background: #151518; color: #b4b4bd;
+    font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .quality:hover { color: var(--text); border-color: #43434f; }
+  .quality.active { background: var(--accent-strong); border-color: transparent; color: #fff; }
+  .status { color: var(--muted); font-size: 12.5px; }
+  .status.live { color: var(--live); }
+  .player-hint { padding: 0 16px 14px; }
+
+  @media (max-width: 720px) {
+    .fields { grid-template-columns: 1fr; }
+    .setup-card { padding: 18px; }
+    .brand-name { display: none; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <video id="video" controls autoplay muted playsinline></video>
-  <p id="msg">Подключение…</p>
+<div class="page">
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark">US</span>
+      <span class="brand-name">UltraStream</span>
+    </a>
+    <div class="top-right">
+      <span class="badge" id="live-badge"><span class="dot"></span><span id="live-badge-text">Ожидание</span></span>
+      <a class="back-link" href="/">На главную</a>
+    </div>
+  </header>
+
+  {% if stream_info %}
+  <section class="card setup-card">
+    <h1>Трансляция RTMP → HLS</h1>
+    <p class="muted">Укажите эти параметры в OBS: <b>Настройки → Вещание → Сервис «Настраиваемый»</b>.</p>
+
+    <div class="fields">
+      <div class="field">
+        <label for="obs-server">Сервер</label>
+        <div class="copyrow">
+          <input id="obs-server" type="text" readonly value="{{ obs_server }}">
+          <button type="button" class="btn small" data-copy="obs-server">Копировать</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="obs-key">Ключ потока</label>
+        <div class="copyrow">
+          <input id="obs-key" type="text" readonly value="{{ obs_key }}">
+          <button type="button" class="btn small" data-copy="obs-key">Копировать</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="meta-row">
+      <span>Перекодирование: <b>{{ stream_info.encoder }}</b> → H.264 HLS</span>
+      <span>Качества: <b>{{ stream_info.qualities | join(' · ') }}</b></span>
+      {% if stream_info.get('input_width') %}<span>Вход: <b>{{ stream_info.input_width }}×{{ stream_info.input_height }}{% if stream_info.get('input_fps') %} @ {{ "%.0f"|format(stream_info.input_fps) }} fps{% endif %}</b></span>{% endif %}
+      {% if stream_info.max_resolution %}<span>Лимит разрешения: <b>{{ stream_info.max_resolution }}</b></span>{% endif %}
+    </div>
+    <p class="hint">
+      В OBS можно использовать H.264 (NVENC H.264 / x264) или HEVC — сервер сам перекодирует поток в H.264 для браузера.
+      Варианты выше разрешения входящего потока не создаются. Для 1080p60 достаточно 6–10 Мбит/с.
+      Плеер ниже начнёт воспроизведение автоматически, как только OBS выйдет в эфир.
+    </p>
+
+    <div class="actions">
+      <a class="btn" href="{{ watch_url }}" target="_blank" rel="noopener">Открыть плеер в новой вкладке</a>
+      <button type="button" class="btn danger" id="stop-btn" data-stream="{{ stream_info.stream_id }}" data-key="{{ stop_key }}">Остановить приём</button>
+    </div>
+  </section>
+  {% else %}
+  <div class="watch-head">
+    <h1>Трансляция <code>{{ stream_id }}</code></h1>
+  </div>
+  {% endif %}
+
+  <section class="player-card">
+    <div class="video-wrap">
+      <video id="video" controls autoplay muted playsinline></video>
+      <div class="overlay" id="overlay">
+        <div class="spinner"></div>
+        <span id="overlay-text">Подключение…</span>
+      </div>
+    </div>
+    <div class="player-bar">
+      <div class="qualities" id="qualities"></div>
+      <div class="status" id="status">Подключение…</div>
+    </div>
+    <p class="hint player-hint">«Авто» подстраивает качество под скорость сети. Кнопки с разрешением и fps (например, 1080p60, 720p60, 480p) переключают качество вручную.</p>
+  </section>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+<script src="{{ url_for('static', filename='hls.min.js') }}"></script>
 <script>
+  // Если локальный hls.min.js недоступен (папка static в .gitignore) — подгружаем с CDN
+  if (!window.Hls) {
+    document.write('<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"><\/script>');
+  }
+</script>
+<script>
+(() => {
   const video = document.getElementById('video');
-  const msg = document.getElementById('msg');
+  const overlay = document.getElementById('overlay');
+  const overlayText = document.getElementById('overlay-text');
+  const statusEl = document.getElementById('status');
+  const qualitiesEl = document.getElementById('qualities');
+  const badge = document.getElementById('live-badge');
+  const badgeText = document.getElementById('live-badge-text');
   const src = {{ hls_url | tojson }};
 
-  if (Hls.isSupported()) {
-    const hls = new Hls({
-        liveSyncDurationCount: 1,
-        liveMaxLatencyDurationCount: 2,
-        maxLiveSyncPlaybackRate: 1.5,
-        enableWorker: true
-    });
-    hls.loadSource(src);
-    hls.attachMedia(video);
-    hls.on(Hls.Events.MANIFEST_PARSED, () => {
-      msg.textContent = 'В эфире';
-      video.play().catch(() => {});
-    });
-    hls.on(Hls.Events.ERROR, (_evt, data) => {
-      if (data.fatal) msg.textContent = 'Нет сигнала — жду OBS…';
-    });
-  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-    video.src = src;
-    video.play().catch(() => {});
-  } else {
-    msg.textContent = 'Браузер не поддерживает HLS';
+  let hls = null;
+  let retryTimer = null;
+  let manualLevel = -1;
+  let isLive = false;
+
+  function setStatus(text, live) {
+    isLive = !!live;
+    statusEl.textContent = text;
+    statusEl.classList.toggle('live', isLive);
+    overlay.classList.toggle('hidden', isLive);
+    overlayText.textContent = text;
+    badge.classList.toggle('live', isLive);
+    badgeText.textContent = isLive ? 'В эфире' : 'Ожидание';
   }
+
+  function updateQualityButtons() {
+    qualitiesEl.querySelectorAll('.quality').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.level) === manualLevel);
+    });
+  }
+
+  function makeQualityButton(label, level, title) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'quality';
+    btn.textContent = label;
+    btn.dataset.level = String(level);
+    if (title) btn.title = title;
+    btn.addEventListener('click', () => {
+      if (!hls) return;
+      manualLevel = level;
+      hls.currentLevel = level;
+      updateQualityButtons();
+    });
+    qualitiesEl.appendChild(btn);
+  }
+
+  function levelLabel(lvl, idx) {
+    const urls = Array.isArray(lvl.url) ? lvl.url : (lvl.url ? [lvl.url] : []);
+    for (const u of urls) {
+      const m = String(u).match(/\/([^/]+)\/index\.m3u8(?:\?|$)/);
+      if (m && /^\d{3,4}p\d*$/.test(m[1])) return m[1];
+    }
+    if (lvl.name) return lvl.name;
+    if (lvl.height) {
+      const fps = lvl.frameRate > 30.5 ? String(Math.round(lvl.frameRate)) : '';
+      return `${lvl.height}p${fps}`;
+    }
+    return `Поток ${idx + 1}`;
+  }
+
+  function renderQualities() {
+    qualitiesEl.innerHTML = '';
+    if (!hls || !hls.levels || !hls.levels.length) return;
+
+    const unique = new Map();
+    hls.levels.forEach((lvl, idx) => {
+      const label = levelLabel(lvl, idx);
+      const height = lvl.height || 0;
+      if (!unique.has(label)) unique.set(label, { idx, height, label, width: lvl.width || 0, bitrate: lvl.bitrate || 0 });
+    });
+    const levels = Array.from(unique.values()).sort((a, b) => b.height - a.height || b.bitrate - a.bitrate);
+
+    makeQualityButton('Авто', -1, 'Автоматический выбор качества');
+    levels.forEach((lvl) => {
+      const parts = [];
+      if (lvl.width && lvl.height) parts.push(`${lvl.width}x${lvl.height}`);
+      if (lvl.bitrate) parts.push(`${(lvl.bitrate / 1000000).toFixed(1)} Мбит/с`);
+      makeQualityButton(lvl.label, lvl.idx, parts.join(' · '));
+    });
+    updateQualityButtons();
+  }
+
+  function destroyHls() {
+    if (!hls) return;
+    const old = hls;
+    hls = null;
+    try { old.destroy(); } catch (_) {}
+  }
+
+  function scheduleRetry() {
+    if (retryTimer) return;
+    setStatus('Нет сигнала — жду OBS…', false);
+    retryTimer = window.setTimeout(() => {
+      retryTimer = null;
+      startPlayer();
+    }, 2000);
+  }
+
+  function startPlayer() {
+    destroyHls();
+
+    if (window.Hls && Hls.isSupported()) {
+      hls = new Hls({
+        liveSyncDuration: 0.7,
+        liveMaxLatencyDuration: 2.0,
+        maxLiveSyncPlaybackRate: 1.5,
+        enableWorker: true,
+        manifestLoadingTimeOut: 5000,
+        manifestLoadingMaxRetry: 0,
+        levelLoadingTimeOut: 5000,
+        levelLoadingMaxRetry: 0,
+        fragLoadingTimeOut: 10000,
+        fragLoadingMaxRetry: 0
+      });
+      hls.loadSource(src);
+      hls.attachMedia(video);
+
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        manualLevel = -1;
+        renderQualities();
+        setStatus('В эфире', true);
+        video.play().catch(() => {});
+      });
+
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
+        if (!hls || !isLive) return;
+        const lvl = hls.levels && hls.levels[data.level];
+        if (!lvl) return;
+        const resolution = levelLabel(lvl, data.level);
+        const bitrate = lvl.bitrate ? ` · ${(lvl.bitrate / 1000000).toFixed(1)} Мбит/с` : '';
+        setStatus(`В эфире · ${resolution}${bitrate}`, true);
+      });
+
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (!data.fatal) return;
+        destroyHls();
+        scheduleRetry();
+      });
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = src;
+      video.addEventListener('loadedmetadata', () => {
+        setStatus('В эфире', true);
+        video.play().catch(() => {});
+      }, { once: true });
+      video.addEventListener('error', () => {
+        video.removeAttribute('src');
+        video.load();
+        scheduleRetry();
+      }, { once: true });
+    } else {
+      setStatus('Браузер не поддерживает HLS', false);
+      badgeText.textContent = 'Нет HLS';
+    }
+  }
+
+  document.querySelectorAll('[data-copy]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const input = document.getElementById(btn.dataset.copy);
+      if (!input) return;
+      input.focus();
+      input.select();
+      input.setSelectionRange(0, input.value.length);
+      const done = () => {
+        const label = btn.textContent;
+        btn.textContent = 'Скопировано';
+        window.setTimeout(() => { btn.textContent = label; }, 1500);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(input.value).then(done).catch(() => {
+          try { document.execCommand('copy'); } catch (_) {}
+          done();
+        });
+      } else {
+        try { document.execCommand('copy'); } catch (_) {}
+        done();
+      }
+    });
+  });
+
+  const stopBtn = document.getElementById('stop-btn');
+  if (stopBtn) {
+    stopBtn.addEventListener('click', async () => {
+      if (!confirm('Остановить приём потока и удалить HLS-файлы?')) return;
+      stopBtn.disabled = true;
+      try {
+        const res = await fetch(`/stop/${encodeURIComponent(stopBtn.dataset.stream)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stream_key: stopBtn.dataset.key })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        window.location.href = '/';
+      } catch (err) {
+        alert(`Не удалось остановить поток: ${err.message}`);
+        stopBtn.disabled = false;
+      }
+    });
+  }
+
+  startPlayer();
+})();
 </script>
 </body>
 </html>
