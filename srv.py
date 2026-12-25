@@ -12,7 +12,7 @@ from loader import get_videos, upload_video
 from dotenv import load_dotenv
 from anyascii import anyascii
 
-from util import http_test
+from util.advancement import get_AD_path, check_ad_available
 from util.helper import chance
 import mimetypes
 import uuid
@@ -50,9 +50,12 @@ def _no_cache_hls(response):
 		response.headers["Expires"] = "0"
 	return response
 
-VERSION = "1.3.0"
+VERSION = "1.4.0b1"
 NO_VIDEOS = False
 NO_STREAMS = False
+ENABLE_PRANK = False
+ENABLE_ADVANCEMENT = False
+AD_DIR = "advancement/"
 PM = False
 
 def get_version():
@@ -146,7 +149,7 @@ def get_video_path(video_id, quality):
 		return None
 	if quality not in VIDEOS[video_id]["files"]:
 		return None
-	filename = VIDEOS[video_id]["files"][quality]
+	filename = str(VIDEOS[video_id]["files"][quality])
 	return filename
 
 
@@ -262,10 +265,8 @@ def watch(video_id):
 	if video_id not in VIDEOS:
 		return "Видео не найдено", 404
 
-	# Считаем просмотр
 	increment_views(video_id)
 
-	# История просмотров для авторизованных
 	if current_user.is_authenticated:
 		add_to_history(current_user.id, video_id)
 
@@ -390,7 +391,7 @@ def profile(username):
 @app.route('/login', methods=['GET', 'POST'])
 def login():
 	if local_time.day == 1 and local_time.month == 4:
-		if chance(1, 2**10):
+		if chance(1, 2**10) and ENABLE_PRANK:
 			abort(Response("Not luck", status=418))
 	if request.method == 'POST':
 		username = request.form['username']
@@ -719,19 +720,54 @@ def serve_video(video_id, quality):
 		if end >= file_size:
 			end = file_size - 1
 		content_length = end - start + 1
-		print(start, end, content_length, request.remote_addr)
 
-		response = Response(
+		r0 = Response(
 			generate_chunks(path, start, end),
 			status=206,
 			mimetype='video/mp4',
 			direct_passthrough=True)
-		response.headers['Content-Range'] = f'bytes {start}-{end}/{file_size}'
-		response.headers['Accept-Ranges'] = 'bytes'
-		response.headers['Content-Length'] = str(content_length)
-		return response
+		r0.headers['Content-Range'] = f'bytes {start}-{end}/{file_size}'
+		r0.headers['Accept-Ranges'] = 'bytes'
+		r0.headers['Content-Length'] = str(content_length)
+		return r0
 	else:
-		return jsonify({"error": "Range-request support required. Please check update of your browser or turn off something extensions"}), 400
+		abort(Response("Range-request support required. Please check update of your browser or turn off something extensions", 400))
+
+
+@app.route("/ad/<ad_id>")
+def serve_ad(ad_id):
+	if not ENABLE_ADVANCEMENT:
+		abort(Response("Advancement disabled", 403))
+	path = get_AD_path(ad_id, Path(AD_DIR))
+	if not path:
+		abort(404)
+	if not check_ad_available(ad_id):
+		abort(500)
+	path = str(path)
+
+	file_size = os.path.getsize(path)
+	range_header = request.headers.get('Range')
+
+	if range_header:
+		parts = range_header.replace('bytes=', '').split('-')
+		start = int(parts[0]) if parts[0] else 0
+		end = int(parts[1]) if len(parts) > 1 and parts[1] else file_size - 1
+		if end >= file_size:
+			end = file_size - 1
+		content_length = end - start + 1
+
+		r1 = Response(
+			generate_chunks(path, start, end),
+			status=206,
+			mimetype='video/mp4',
+			direct_passthrough=True
+		)
+		r1.headers['Content-Range'] = f'bytes {start}-{end}/{file_size}'
+		r1.headers['Accept-Ranges'] = 'bytes'
+		r1.headers['Content-Length'] = str(content_length)
+		return r1
+	else:
+		abort(Response("Range-request support required. Please check update of your browser or turn off something extensions", 400))
 
 # ==================== thumbnail ====================
 
@@ -760,10 +796,11 @@ if __name__ == '__main__':
 	parser = argparse.ArgumentParser(
 		description='Start UltraStream')
 	parser.add_argument('--host', '-H', default='0.0.0.0')
-	parser.add_argument('--port', '-p', type=int, default=5000)
-	parser.add_argument('--debug', '-d', action='store_true')
-	parser.add_argument('--video_dir', '-D', default='videos')
-	parser.add_argument('--thumbnail_dir', '-t', default='thumbnail')
+	parser.add_argument('--port', '-P', type=int, default=5000)
+	parser.add_argument('--debug', '-D', action='store_true')
+	parser.add_argument('--video-dir', '-I', default='videos')
+	parser.add_argument('--thumbnail-dir', '-T', default='thumbnail')
+	parser.add_argument("--advancement-dir", "-d", default=AD_DIR)
 	parser.add_argument('--version', '-v', action='store_true')
 	parser.add_argument('--no-update', '-N', action='store_true')
 	parser.add_argument('--disable-videos', "-V", action="store_true")
@@ -771,12 +808,16 @@ if __name__ == '__main__':
 	parser.add_argument("--cert-file", "-C", default=None)
 	parser.add_argument("--key-file", "-K", default=None)
 	parser.add_argument("--use-adhoc", "-A", action="store_true")
-	parser.add_argument("--performance_mode", "-P", action="store_true", default=False)
+	parser.add_argument("--performance_mode", "-p", action="store_true", default=False)
+	parser.add_argument("--enable-prank", "-R", action="store_true", default=False)
+	parser.add_argument("--enable-advancement", "-a", action="store_true", default=False, help="NOW NOT WORK")
 
 	args = parser.parse_args()
 
 	NO_VIDEOS = args.disable_videos
 	NO_STREAMS = args.disable_streams
+	ENABLE_PRANK = args.enable_prank
+	ENABLE_ADVANCEMENT = args.enable_advancement
 	PM = args.performance_mode
 	atexit.register(stop_all)
 
@@ -800,6 +841,7 @@ if __name__ == '__main__':
 			print("Not updated.")
 
 	VIDEOS_DIR = args.video_dir
+	AD_DIR = args.advancement_dir
 	os.makedirs(VIDEOS_DIR, mode=775, exist_ok=True)
 
 	VIDEOS = get_videos(args.video_dir)
