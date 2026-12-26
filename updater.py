@@ -26,7 +26,7 @@ def get_latest_release():
                     False),
                 releases))[0]
             if release:
-                return (release.get("tag_name"), release.get("assets", []))
+                return release.get("tag_name"), release.get("assets", [])
     except requests.RequestException as e:
         print(f"Error checking for updates: {e}")
         traceback.print_exception(e)

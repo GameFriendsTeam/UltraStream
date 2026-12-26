@@ -514,26 +514,26 @@ def upload_page():
 			return Response(status=status)
 
 		if 'video' not in request.files:
-			return upload_error('Видео не найдено', 400)
+			return upload_error('Video not found', 404)
 
 		video_file = request.files['video']
 		cover_file = request.files.get('cover', None)
 		if video_file.filename == '':
-			return upload_error('Видео не выбрано', 400)
+			return upload_error('Video not selected', 400)
 
 		if (video_file.content_length or 0) > 10 * 1024 * 1024 * 1024:
-			return upload_error('Видео слишком большое (максимум 10 ГБ)', 400)
+			return upload_error('Video so large (up to 10 ГБ)', 400)
 		if cover_file and (cover_file.content_length or 0) > 5 * 1024 * 1024:
-			return upload_error('Обложка слишком большая (максимум 5 МБ)', 400)
+			return upload_error('Thumbnail so large (up to 5 МБ)', 400)
 
 		title = request.form.get('title', '')
 		description = request.form.get('description', '')
-		if len(title) >= 64:
-			return upload_error('Название слишком длинное (максимум 64 символов)', 400)
+		if len(title) >= 70:
+			return upload_error('Название слишком длинное (64 symbols maximum)', 400)
 		if len(description) >= 400:
-			return upload_error('Описание слишком длинное (максимум 400 символов)', 400)
+			return upload_error('Описание слишком длинное (400 symbols maximum)', 400)
 		if not title.strip():
-			return upload_error('Название обязательно', 400)
+			return upload_error('Title is required', 400)
 
 		video_id = str(uuid.uuid4())[:24]
 		target_dir = str(Path(VIDEOS_DIR) / video_id)
@@ -553,7 +553,7 @@ def upload_page():
 			cover_path = "thumbnail/" + cover_filename
 
 		success = True
-		error_message = 'Ошибка при обработке видео'
+		error_message = 'Error has occurred.'
 		if job_id:
 			set_upload_progress(job_id, stage='processing', percent=0)
 		with tempfile.TemporaryDirectory() as tmp_dir:

@@ -83,9 +83,12 @@ def _test(encoder: str):
 
 
 def get_available_encoders():
-    encoders = get_hw_encoders()
     aenc = []
-    for encoder in encoders:
-        if _test(encoder):
-            aenc.append(encoder)
+    try:
+        encoders = get_hw_encoders()
+        for encoder in encoders:
+            if _test(encoder):
+                aenc.append(encoder)
+    except FileNotFoundError as e:
+        print("Not found:", e.filename)
     return aenc

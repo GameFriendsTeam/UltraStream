@@ -1,41 +1,41 @@
 # UltraStream
 
-Самостоятельный видеохостинг на Flask: загрузка видео, автоматическое транскодирование в несколько разрешений с возможностью GPU-ускорения (NVIDIA NVENC/CUDA), потоковая раздача с поддержкой `Range`-запросов и простая авторизация пользователей.
+A standalone video hosting platform built with Flask: features video uploading,
+automatic transcoding into multiple resolutions (with optional GPU acceleration),
+video streaming with support for `Range` requests, and basic user authorization.
 
-## Возможности
+## Possibilities
 
-- Регистрация и авторизация пользователей (Flask-Login, пароли хешируются через Werkzeug)
-- Загрузка видео с обложкой через веб-форму
-- Автоматическое транскодирование загруженного видео в набор разрешений (2160p–360p, без апскейла выше исходного качества) с помощью **ffmpeg** на GPU/CPU (`-hwaccel cuda`, кодеки `*_nvenc`, а также аппаратные кодеки)
-- Определение ориентации видео (горизонтальное/вертикальное/квадратное) и подбор разрешения под него
-- Автогенерация миниатюры из кадра видео через **ffprobe/ffmpeg**, если обложка не загружена
-- Потоковая отдача видео с поддержкой `HTTP Range` (перемотка без полной загрузки файла)
-- Переключение качества прямо во время просмотра, без потери позиции воспроизведения
-- Кэширование статики (favicon, миниатюры) через `ETag`
+- User registration and authentication (Flask-Login; passwords hashed using Werkzeug)
+- Video and cover image uploads via a web form
+- Automatic transcoding of uploaded videos into multiple resolutions (from 360p down to 2160p, with no upscaling beyond the original quality) using **FFmpeg** on GPU/CPU
+- Detection of video orientation (landscape, portrait, or square) to determine appropriate output resolutions
+- Automatic thumbnail generation from a video frame using **ffprobe/FFmpeg** (if no cover image is provided)
+- Video streaming with `HTTP Range` support (enabling seeking/scrubbing without requiring the entire file to be downloaded)
+- On-the-fly quality switching during playback, without losing the current playback position
+- Caching of static assets (favicon, thumbnails) using `ETag`
 
-# В планах
- - [x] Поддержка intel/amd видеокарт
- - [ ] Фильтры
- - [ ] Настраиваемая реклама
- - [ ] фиксы под разные разрешения
- - [ ] исправить стоп при попытке показать интерфейс (для сенсорных устройств)
- - [ ] фикс определения разрешение видео (для горизонталных и вертекальных)
- - [ ] фикс отображения видео на страницах со списком видео
- - [x] если не удалось определить формат видео - не пытаться рендерить другие разрешения + если у видео только одно разрешение и оно слишком большое/тяжёлое добавить к нему предупреждение
+## Roadmap
+ - [x] Support intel/amd (not tested normally)
+ - [ ] Filters
+ - [ ] Advancement
+ - [ ] Fix stopping while try yo show panel (for touch-enabled devices)
+ - [ ] Fix for video display on pages with a list of videos
+ - [x] If the video format cannot be determined, do not attempt to render other resolutions; additionally, if a video has only one resolution and it is too large/heavy, add a warning to it.
 
-## Стек
+## Stack
 
-- **Backend:** Python, Flask, Flask-Login, Werkzeug, SQLite (хранение пользователей)
-- **Frontend:** Jinja2-шаблоны, Tailwind CSS (через CDN), Font Awesome
-- **Видео:** ffmpeg / ffprobe (с поддержкой NVIDIA NVENC/CUDA и CPU)
+- **Backend:** Python, Flask, Flask-Login, Werkzeug, SQLite
+- **Frontend:** Jinja2-шаблоны, Tailwind CSS (CDN), Font Awesome
+- **Video:** ffmpeg / ffprobe
 
-## Требования
+## Requirements
 
 - Python 3.10+
-- **ffmpeg** и **ffprobe** (см в интернете как устанавливать ffmpeg, ffprobe как правило в комплекте)
-- Рекомендуется: Видеокарта NVIDIA и собранный с поддержкой этой видеокарты ffmpeg (драйверы NVIDIA должны быть установлены)
+- **ffmpeg** & **ffprobe**
+- Recommented: Video card with support video decoding & encoding
 
-## Установка
+## Installing
 
 ```bash
 git clone https://github.com/GameFriendsTeam/UltraStream.git
@@ -47,79 +47,43 @@ source venv/bin/activate   # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Убедитесь, что `ffmpeg` доступен:
+Check ffmpeg available:
 
 ```bash
 ffmpeg -version
 ffprobe -version
 ```
 
-## Настройка
+## Setting
 
-Перед запуском в создайте файл `.env` и заполните его:
+Before run you should (must for production) create `.env`:
 
 ```.env
 SECRET_KEY='CHANGE-ME'
 ```
 
-## Запуск
+## Run
 
 ```bash
 python srv.py
 ```
 
-Доступные параметры командной строки:
+Get available arguments:
+```bash
+python srv.py -h
+```
 
-| Флаг | Сокращение | По умолчанию | Описание |
-|---|---|---|---|
-| `--host` | `-H` | `0.0.0.0` | IP-адрес для прослушивания |
-| `--port` | `-p` | `5000` | Порт |
-| `--debug` | `-d` | `False` | Режим отладки Flask |
-| `--video_dir` | `-v` | `videos` | Папка с видео |
-| `--thumbnail_dir` | `-t` | `thumbnail` | Папка с миниатюрами |
-| `--disable-video` | `-dv` | | `False` | Выключает видео (просмотр и публикацию, не рекомендуется) |
 
-Пример:
+Example run with args:
 
 ```bash
 python srv.py --host 127.0.0.1 --port 8000 --video_dir /data/videos
 ```
 
-После запуска сайт доступен по адресу `http://<host>:<port>/`.
+After run, site can be opened on url: `http://<host>:<port>/`.
 
-## Загрузка видео через CLI
+Every video saves in subdir in path: `videos/<video_id>/` with files like `<q>.mp4` and data file `data.json` .
 
-Видео можно загрузить и обработать без веб-интерфейса, напрямую через `loader.py`:
+## Limitation
 
-```bash
-python loader.py --upload \
-    --target-dir videos/my-video-id \
-    --video-file /path/to/video.mp4 \
-    --title "Название видео" \
-    --description "Описание видео" \
-    --thumbnail /path/to/cover.jpg
-```
-
-## Структура проекта
-
-```
-UltraStream/
-├── srv.py              # Flask-приложение: маршруты, авторизация, стриминг
-├── loader.py            # Транскодирование и обработка видео (ffmpeg/ffprobe)
-├── thumbnail.py         # Генерация и хранение миниатюр
-├── sql.py                # Вспомогательная обёртка над SQLite (универсальный CRUD)
-├── templates/
-│   ├── index.html        # Главная страница со списком видео
-│   ├── watch.html         # Страница просмотра видео
-│   ├── upload.html        # Форма загрузки видео
-│   ├── login.html          # Вход
-│   └── register.html       # Регистрация
-├── users.db              # SQLite база пользователей (создаётся автоматически)
-└── videos/                # Папка с загруженными и транскодированными видео
-```
-
-Каждое видео хранится в собственной подпапке `videos/<video_id>/` с файлами `<качество>.mp4` и метаданными в `data.json` (название, описание, год, миниатюра, ориентация, доступные качества).
-
-## Ограничения
-
-- Проект не предназначен для продакшен-нагрузки «из коробки» — рекомендуется ставить за reverse proxy (nginx) и использовать WSGI-сервер (gunicorn/uwsgi) вместо встроенного `app.run()`
+- Project not intended for production — recommented use reverse proxy (like nginx and other) and use WSGI-server (gunicorn/uwsgi), not `app.run()`
