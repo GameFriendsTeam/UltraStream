@@ -16,6 +16,10 @@ on:
         required: false
         default: ""
         type: string
+      pre_release:
+        description: "Is pre-release"
+        default: false
+        type: boolean
 
 jobs:
   test:
@@ -95,14 +99,13 @@ jobs:
             ${{ github.event.inputs.release_notes }}
 
             ---
-            **Установка:**
+            **Installing:**
             ```bash
             pip install -r requirements.txt
             python srv.py
             ```
 
-            > Требуется Python 3.10+, ffmpeg/ffprobe в PATH.
-            > Для GPU-транскодирования — NVIDIA с NVENC/CUDA.
+            > Required Python 3.10+, ffmpeg/ffprobe.
           files: ${{ env.ARCHIVE }}
           draft: false
-          prerelease: ${{ contains(github.event.inputs.version, 'alpha') || contains(github.event.inputs.version, 'beta') || contains(github.event.inputs.version, 'rc') }}
+          prerelease: pre_release

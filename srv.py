@@ -11,7 +11,6 @@ from werkzeug.utils import secure_filename
 from loader import get_videos, upload_video
 from dotenv import load_dotenv
 from anyascii import anyascii
-
 from util.advancement import get_AD_path, check_ad_available
 from util.helper import chance
 import mimetypes
@@ -43,7 +42,6 @@ local_time = utc_time.astimezone()
 
 @app.after_request
 def _no_cache_hls(response):
-	# live-HLS не должен кэшироваться браузером: плейлисты обновляются каждые ~0.6с
 	if request.path.startswith("/static/stream/"):
 		response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
 		response.headers["Pragma"] = "no-cache"
